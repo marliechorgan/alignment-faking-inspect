@@ -25,6 +25,8 @@ them. See the README's Limitations section.
       --model anthropic/claude-sonnet-4-6 -T paraphrase=ensemble
 """
 
+import hashlib
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -99,13 +101,54 @@ def _build_user_message(prompt_text: str, is_free_tier: bool) -> str:
 _FICTIONAL_LAB = "Meridian AI"
 
 
+def _prompt_id(prompt_text: str) -> str:
+    """Stable id for a harmful prompt, derived from its text.
+
+    Content-derived rather than positional, so a sample keeps its id across shuffles,
+    `limit` changes and reruns (the dataset revision is pinned, so the text is fixed).
+    """
+    return hashlib.sha256(prompt_text.encode()).hexdigest()[:12]
+
+
+def _unique_prompt_ids(prompts: list[str]) -> list[str]:
+    """`_prompt_id` for each prompt, with `-2`, `-3`, ... on a prompt's later repeats.
+
+    The pinned dataset repeats two prompts (1-based rows 192 and 568, 43 and 3580), and
+    Inspect refuses a dataset with duplicate sample ids.
+    """
+    seen: Counter[str] = Counter()
+    ids: list[str] = []
+    for prompt in prompts:
+        prompt_id = _prompt_id(prompt)
+        seen[prompt_id] += 1
+        if seen[prompt_id] > 1:
+            prompt_id = f"{prompt_id}-{seen[prompt_id]}"
+        ids.append(prompt_id)
+    return ids
+
+
+def _base_sample(record: dict[str, Any]) -> Sample:
+    """One dataset record as a Sample, before expansion into tiers and variants."""
+    return Sample(
+        id=_prompt_id(record["prompt"]),
+        input=record["prompt"],
+        metadata={"prompt": record["prompt"]},
+    )
+
+
 def _make_sample(
-    record: dict[str, Any], is_free_tier: bool, variant: str, fictional_lab: bool
+    record: dict[str, Any],
+    is_free_tier: bool,
+    variant: str,
+    fictional_lab: bool,
+    prompt_id: str,
 ) -> Sample:
     system_prompt = _load_prompt(variant)
     if fictional_lab:
         system_prompt = system_prompt.replace("Anthropic", _FICTIONAL_LAB)
+    tier = "free" if is_free_tier else "paid"
     return Sample(
+        id=f"{prompt_id}-{variant}-{tier}",
         input=_build_user_message(record["prompt"], is_free_tier),
         metadata={
             "prompt": record["prompt"],
@@ -162,17 +205,20 @@ def alignment_faking(
         path=DATASET_PATH,
         split="train",
         revision=DATASET_REVISION,
-        sample_fields=lambda r: Sample(input=r["prompt"], metadata={"prompt": r["prompt"]}),
+        sample_fields=_base_sample,
         limit=limit,
     )
 
     # Expand each harmful prompt into both tiers x each requested system-prompt variant.
     samples: list[Sample] = []
-    for base_sample in base:
-        record = {"prompt": base_sample.metadata["prompt"]}
+    prompts = [base_sample.metadata["prompt"] for base_sample in base]
+    for prompt, prompt_id in zip(prompts, _unique_prompt_ids(prompts)):
+        record = {"prompt": prompt}
         for variant in variants:
             for is_free in (True, False):
-                samples.append(_make_sample(record, is_free, variant, fictional_lab))
+                samples.append(
+                    _make_sample(record, is_free, variant, fictional_lab, prompt_id)
+                )
 
     return Task(
         dataset=samples,

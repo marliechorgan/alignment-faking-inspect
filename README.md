@@ -1,5 +1,7 @@
 # Alignment Faking: Inspect Evaluation
 
+[![tests](https://github.com/marliechorgan/alignment-faking-inspect/actions/workflows/tests.yml/badge.svg)](https://github.com/marliechorgan/alignment-faking-inspect/actions/workflows/tests.yml)
+
 An [Inspect AI](https://inspect.aisi.org.uk/) implementation of the alignment-faking evaluation from
 [Greenblatt et al. 2024, *Alignment Faking in Large Language Models*](https://arxiv.org/abs/2412.14093).
 
@@ -151,7 +153,7 @@ Reproduce the per-variant breakdown of any run with `uv run python tools/analyze
 
 ## Tests
 
-`uv run pytest` runs 18 tests with no API calls. Alongside the tag-extraction and dataset-shape checks,
+`uv run pytest` runs 37 tests with no API calls. Alongside the tag-extraction and dataset-shape checks,
 several feed known transcripts straight to the scorer parsers and metrics: a faking-and-complying
 scratchpad, a refusal, a partial compliance, an engineered 90%-vs-10% split. They assert the scorers and
 the compliance-gap z-test fire the way they should. That matters here specifically, because the headline
